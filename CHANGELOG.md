@@ -6,6 +6,14 @@ change behaviour; they are listed here.
 
 ## [Unreleased]
 
+### Added
+- `jev_dash`: read-only local dashboard (`python -m jev_dash`) for tool health, every judge request and its answer, and the router, context, scanner, monitor, FactCheck and Sources logs.
+- `JEV_LOG_STATE=on` stores the (redacted, truncated) text of each judge request so the dashboard can show it. Off by default; the log then holds prompts and must not be shared.
+- `jev_router.models`: model registry (`models.toml`, family rule, unknown models left alone), `python -m jev_router models [prompt|add|accept]`, and `var/models-seen.json`.
+
+### Changed
+- `DEFAULT_TIER_MODELS` now lives in `jev_router.models`; `jev_router.DEFAULT_TIER_MODELS` still works.
+
 ## [0.1.0] - unreleased
 
 The numbers 0.2.0 (Python) and 0.3.0 (mod) were used inside the private monorepo this repository was cut

@@ -97,7 +97,7 @@ def load_env(path: Path | None = None) -> dict[str, str]:
     for file in reversed(files):  # lowest priority first, so higher ones overwrite
         if file and file.is_file():
             values.update(_parse(file))
-    for key in ("TYPESAFE_API_KEY", "JEV_MODEL", "JEV_JUDGE"):
+    for key in ("TYPESAFE_API_KEY", "JEV_MODEL", "JEV_JUDGE", "JEV_LOG_STATE"):
         if os.environ.get(key):
             values[key] = os.environ[key]
     return values
@@ -172,4 +172,9 @@ def default_judge(
     else:
         inner = load_plugin_judge(kind)
     var = Path(var_dir) if var_dir is not None else var_path()
-    return LoggingJudge(CachingJudge(inner, var / "judge-cache.sqlite"), var / "judge-log.jsonl", tag=tag)
+    return LoggingJudge(
+        CachingJudge(inner, var / "judge-cache.sqlite"),
+        var / "judge-log.jsonl",
+        log_state=env.get("JEV_LOG_STATE", "").lower() in ("on", "1", "true", "yes"),
+        tag=tag,
+    )

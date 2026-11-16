@@ -26,7 +26,8 @@ from jev_core import Judge, JudgeError, default_judge
 from jev_core.config import var_path
 from jev_core.localserver import GuardedHandler, GuardedServer
 
-from .policy import DEFAULT_TIER_MODELS, TIERS, route
+from .models import effective_tier_models, record_seen
+from .policy import TIERS, route
 from .redact import redact
 
 DEFAULT_PORT = 8765
@@ -74,13 +75,14 @@ def handle_route(judge: Judge, body: dict[str, Any], log_path: Path) -> dict[str
         "idle_ms": _int(body.get("idle_ms")),
         "mode": body.get("mode"),
     }
+    record_seen(log_path.parent, body.get("current_model"))
     forced = body.get("forced_tier")
     safe_prompt, redacted = redact(clip(prompt))
     record["redacted"] = redacted
     try:
         if forced in TIERS:
             # The user typed !light / !standard / !heavy: no judge call.
-            target = DEFAULT_TIER_MODELS[forced]
+            target = effective_tier_models()[forced]
             result = {
                 "ok": True,
                 "tier": forced,

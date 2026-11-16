@@ -15,6 +15,8 @@ This repository is the **base** of a family of Jev tools: the judge layer (`jev_
 |---|---|
 | `jev_core`: judge interface, Jev adapter, fake judge, cache, decision log, redaction | **Working.** Unit-tested offline; live calls to Jev work (the router makes them on every prompt), but there is no automated test against the live API. |
 | Model/effort router for Claude Code (`jev_router` + `claude-mod/jev-router`) | **Working in Claude Code desktop**, still being tuned. Asks Jev about each prompt (~0.3 s), switches model/effort in `auto` mode or only suggests in `advise` mode. It only steps *down* a tier when the context is small or the cache is cold, because a model switch throws away the prompt cache. It never switches away from models it doesn't manage (Fable, opusplan, 1M variants), never drops a prompt sent mid-turn or holding `@mentions`, and redacts likely secrets before a prompt goes to the judge. Thresholds are first guesses. See [the bug report](docs/BUG_REPORT_2026-10-30.md). |
+| Model registry (`jev_router.models`) | **New, tested offline only.** Classifies models by `models.toml` or the haiku/sonnet/opus family rule; any other model is "unknown" and left alone. Not yet seen in use with a model the rules do not cover. |
+| Dashboard (`jev_dash`) | **New.** Read-only local page: tool health, every judge request and its answer, router, context, scanner, monitor, FactCheck and Sources logs. Checked in a browser on the author's logs; not every tab has been clicked through, and Sources has had no data yet. |
 | Data location (`JEV_HOME`) | New in this split; unit-tested, not yet used by anyone but the author. |
 | Design and roadmap ([DESIGN.md](docs/DESIGN.md), [ROADMAP.md](docs/ROADMAP.md)) | Written before the repositories were split; they describe the whole family. |
 
@@ -150,6 +152,43 @@ The mod needs Claude Code with mod support (a recent version; check with `claude
 
 or load it straight from a clone by adding `claude-mod/jev-router` to `CLAUDE_CODE_PLUGIN_DIRS`. The mod starts in `advise` mode (it only suggests); `/jev` shows its state and lets you switch to `auto` or `off`. Mod tests: `claude plugin test claude-mod/jev-router`.
 
+## New Claude models: the model registry
+
+The router only manages models it can place in a tier. It decides in three steps, cheapest first, so a new release never stops routing:
+
+1. `~/.jev-toolkit/models.toml`: exact model ids you approved, and optionally which model a tier switches to.
+2. The family rule: `haiku`, `sonnet` or `opus` with any version (`claude-opus-9-1` is heavy without any file).
+3. Anything else is **unknown**: the router leaves the session alone and only suggests. Each model a session runs is recorded in `var/models-seen.json`, and the dashboard shows unknown ones.
+
+```bash
+python -m jev_router models                              # models seen, and how each is treated
+python -m jev_router models add claude-new-1 heavy "note"  # decide yourself (light|standard|heavy|unmanaged)
+python -m jev_router models prompt                       # a research task for Claude about the unknown models
+python -m jev_router models accept                       # review models.proposed.toml; add --yes to merge it
+```
+
+`models prompt` tells Claude to read only Anthropic's own pages, treat page text as data, and write `models.proposed.toml`. A proposal is validated strictly (known tiers, short notes, no other fields) and only merged when **you** run `accept --yes`; nothing researched from the web changes routing by itself. Example `models.toml`:
+
+```toml
+[models."claude-fable-5-2"]
+tier = "unmanaged"          # light | standard | heavy | unmanaged
+note = "above Opus"
+
+[tiers.heavy]               # optional: what a tier switches to
+model = "opus"
+effort = "high"
+```
+
+## Dashboard
+
+```bash
+python -m jev_dash --open     # http://127.0.0.1:8770/
+```
+
+A local, read-only page (no endpoint changes anything; it binds to 127.0.0.1 and checks the Host header). Tabs: **Overview** (which tool servers run, judge calls, errors, cache hits, cost, models seen), **Jev requests** (every call, which tools asked, joint calls where several tools shared one request, and on click what was asked and what Jev answered), and one tab each for the router, context advice, scanner, monitor, FactCheck and Sources logs.
+
+By default the log keeps only a hash of what was asked. Set `JEV_LOG_STATE=on` in `JEV_HOME/.env` to also keep the text (already redacted, cut at 8000 characters) so the dashboard can show it. That log then contains your prompts: it stays on your machine and must not be shared.
+
 ## Using `jev_core`
 
 ```python
@@ -177,7 +216,8 @@ Ask several questions in one call: you pay for the state's tokens once. Errors c
 ```
 src/jev_core/    types.py judge.py jev.py (the only module that talks to TypeSafe) fake.py cache.py log.py
                  redact.py config.py (settings and data location) localserver.py (guarded local HTTP base) joint.py
-src/jev_router/  the router policy and its local server
+src/jev_router/  the router policy, model registry (models.py) and its local server
+src/jev_dash/    the read-only local dashboard
 claude-mod/jev-router/   the Claude Code mod (TypeScript)
 scripts/         install_all.ps1, install_all.sh (all six tools in one venv)
 docs/            INSTALL_ALL.md, DESIGN.md, ROADMAP.md, BUG_REPORT_2026-10-30.md, RELEASE_NOTES_v0.1.0.md

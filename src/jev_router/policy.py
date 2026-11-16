@@ -6,20 +6,14 @@ logged with the raw probabilities so they can be tuned from real use.
 
 from __future__ import annotations
 
-import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from jev_core import Judge, Pick, Question, Rate, Verdict, YesNo
 
-TIERS = ("light", "standard", "heavy")
+from .models import classify, effective_tier_models
 
-# Tier -> what Claude Code should run. Aliases are passed to /model as typed.
-DEFAULT_TIER_MODELS: dict[str, dict[str, str]] = {
-    "light": {"model": "haiku", "effort": "low"},
-    "standard": {"model": "sonnet", "effort": "medium"},
-    "heavy": {"model": "opus", "effort": "high"},
-}
+TIERS = ("light", "standard", "heavy")
 
 COMPLEXITY_LEVELS = ["trivial", "small", "medium", "large", "very large"]
 
@@ -140,16 +134,15 @@ CACHE_WARM_MS = 55 * 60 * 1000
 # token on prompts over 100k tokens, and a smaller model's window may not fit.
 LIGHT_MAX_CONTEXT_TOKENS = 100_000
 
-# Only plain Haiku/Sonnet/Opus are managed. Anything else is left alone: Fable is
-# above Opus, opusplan switches by itself, and a "[1m]" variant holds more context
-# than the model it would be switched to.
-_MANAGED_MODEL = re.compile(r"^(?:claude-)?(haiku|sonnet|opus)(?:-[\d.-]+)?$")
-_TIER_BY_FAMILY = {target["model"]: tier for tier, target in DEFAULT_TIER_MODELS.items()}
-
 
 def tier_of_model(model: str | None) -> str | None:
-    match = _MANAGED_MODEL.match(model.strip().lower()) if isinstance(model, str) else None
-    return _TIER_BY_FAMILY.get(match.group(1)) if match else None
+    """Tier of a model the router manages (family rule or models.toml), else None: the session is left alone.
+
+    Unmanaged on purpose: Fable is above Opus, opusplan switches by itself, a "[1m]" variant holds more context than
+    the model it would be switched to, and any model nobody has classified yet (see models.py).
+    """
+    info = classify(model)
+    return info.tier if info else None
 
 
 def guard_step_down(
@@ -171,7 +164,7 @@ def route(
     judge: Judge,
     prompt: str,
     previous_tier: str | None = None,
-    tier_models: dict[str, dict[str, str]] = DEFAULT_TIER_MODELS,
+    tier_models: dict[str, dict[str, str]] | None = None,
     *,
     current_model: str | None = None,
     context_tokens: int | None = None,
@@ -189,7 +182,9 @@ def route(
     if tier == "light" and context_tokens is not None and context_tokens > LIGHT_MAX_CONTEXT_TOKENS:
         tier, reason = "standard", f"{reason}, but context is ~{context_tokens:,} tokens: no Haiku above 100k"
     if not manages_current:
-        reason = f"{reason} (running {current_model}, which the router doesn't manage: suggestion only)"
-    target = tier_models[tier]
+        info = classify(current_model)
+        hint = " - new to the router, see `python -m jev_router models`" if info and not info.known else ""
+        reason = f"{reason} (running {current_model}, which the router doesn't manage: suggestion only{hint})"
+    target = (tier_models or effective_tier_models())[tier]
     effort = effort_for(tier, target["effort"], s)
     return Decision(tier, target["model"], effort, reason, s, manages_current), verdict
