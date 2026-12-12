@@ -10,9 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_SECRET_NAMES = (
-    r"api[_-]?key|secret|token|passw(?:or)?d|passphrase|pwd|private[_-]?key|access[_-]?key|account[_-]?key"
-)
+_SECRET_NAMES = r"api[_-]?key|secret|token|passw(?:or)?d|passphrase|pwd|private[_-]?key|access[_-]?key|account[_-]?key"
 
 # (kind, pattern). Order matters: specific formats before the generic ones.
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -49,9 +47,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     (
         "sshpass",
-        re.compile(
-            r"(?i)(\bsshpass(?:\s+-[veh])*\s+-p[ \t]*)(?![\"']?\[REDACTED)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)"
-        ),
+        re.compile(r"(?i)(\bsshpass(?:\s+-[veh])*\s+-p[ \t]*)(?![\"']?\[REDACTED)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)"),
     ),
     (
         "docker_login",
