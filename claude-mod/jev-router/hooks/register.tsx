@@ -44,6 +44,25 @@ async function launchOf($: any): Promise<{ python: string; cwd?: string }> {
   return { python: isWindows ? 'python' : 'python3' }
 }
 
+// The folder the server runs in: the toolkit home, never the current project (on Windows a program name is
+// looked up in the working directory first). Created if missing; the user's home folder as a last resort.
+async function toolkitHome($: any): Promise<string | undefined> {
+  const user = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
+  const set = (await $.env.get('JEV_HOME')) ?? ''
+  const home = set ? set.replace(/^~(?=$|[\\/])/, user) : user && `${user}/.jev-toolkit`
+  if (!home) return undefined
+  try {
+    await $.fs.stat(home)
+  } catch {
+    try {
+      await $.fs.write(`${home}/.keep`, '')
+    } catch {
+      return user || undefined
+    }
+  }
+  return home
+}
+
 async function fetchJson($: any, path: string, init: any, ms: number): Promise<any> {
   const timeout = $.clock.sleep(ms).then(() => null)
   const response = await Promise.race([$.http.fetch(`${BASE}${path}`, { headers: HEADERS, ...init }), timeout])
@@ -66,7 +85,9 @@ async function ensureServer($: any): Promise<void> {
   isStarting = true
   try {
     const { python, cwd } = await launchOf($)
-    const child = $.process.spawn({ argv: [python, '-m', 'jev_router', 'serve'], ...(cwd ? { cwd } : {}) })
+    // -P keeps the working directory off the import path, so a project cannot supply a module of its own.
+    const dir = cwd ?? (await toolkitHome($))
+    const child = $.process.spawn({ argv: [python, '-P', '-m', 'jev_router', 'serve'], ...(dir ? { cwd: dir } : {}) })
     for await (const piece of child) {
       if (piece && typeof piece.text === 'string') $.ui.log(`jev-router server: ${piece.text.trim()}`, { to: 'debug' })
     }
@@ -126,10 +147,14 @@ async function switchAndResend($: any, d: Decision, text: string, setModel: bool
       // /effort tracker never sees it: remember it here.
       knownEffort = d.effort ?? knownEffort
     }
-    await $.prompt.submit({ text, asUser: true })
+    if (text.trim()) await $.prompt.submit({ text, asUser: true })
   } catch (err) {
     // Never lose the person's prompt: put it back in the box, or at least say so.
     const why = String((err as Error)?.message ?? err)
+    if (!text.trim()) {
+      $.ui.toast(`jev-router: switch failed (${why}).`)
+      return
+    }
     try {
       await $.prompt.fill({ text, mode: 'replace' })
       $.ui.toast(`jev-router: switch failed (${why}); your prompt is back in the box.`)
@@ -218,10 +243,14 @@ export const register: Register = (on, options) => {
 
     const forced = parseOverride(e.text)
     const text = forced.text
+    // A bare "!heavy" asks for a tier but holds nothing to send: never pass an empty prompt on.
+    const isBare = forced.tier !== null && text.trim() === ''
+    if (isBare && (e.attachments?.length ?? 0) > 0) return next(e)
 
     if (!(await health($))?.ok) {
       void ensureServer($)
       $.ui.status('Jev: router server starting, this prompt was not routed')
+      if (isBare) return { drop: `Jev: router server starting; nothing was sent. Add your prompt after !${forced.tier}.` }
       return next({ ...e, text })
     }
 
@@ -247,6 +276,7 @@ export const register: Register = (on, options) => {
     if (p.kind === 'pass' && d.ok) previousTier = d.tier ?? null
     if (p.kind === 'switch') previousTier = d.tier ?? null
     if (p.kind !== 'switch') {
+      if (isBare) return { drop: `Jev: nothing to send (${p.why}). Add your prompt after !${forced.tier}.` }
       // A model the person chose that the router doesn't manage: status line only, no toast each prompt.
       if (p.kind === 'advise' && d.manages_current !== false) $.ui.toast(`Jev suggests ${d.model}/${d.effort} (${d.reason}). Not switched: ${p.why}.`)
       return next({ ...e, text })
@@ -255,7 +285,7 @@ export const register: Register = (on, options) => {
     // Auto: drop now, switch once idle, then send the same text again.
     $.clock.after(50, () => void switchAndResend($, d, text, p.setModel, p.setEffort))
     const what = p.setModel ? `${d.model}/${d.effort}` : `effort ${d.effort}`
-    return { drop: `Jev: ${d.tier} → switching to ${what}, then resending your prompt.` }
+    return { drop: `Jev: ${d.tier} → switching to ${what}${isBare ? '.' : ', then resending your prompt.'}` }
   }).catch(($, e, next) => next(e)) // a failure here must never block the prompt: fail open
 
 }

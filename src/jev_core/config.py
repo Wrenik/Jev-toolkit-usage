@@ -4,6 +4,8 @@ Data location (all tools use these functions, never a literal ``Path("var")``):
 
 * ``JEV_HOME`` (environment variable), default ``~/.jev-toolkit``, holds one ``.env`` (the TypeSafe key,
   shared by every tool) and ``var/`` (logs, caches, databases, state).
+* Servers (router, context, MCP search, dashboard) never read a project's ``.env`` or ``var/``; see
+  ``env_files`` and ``var_path``.
 * Development compatibility: when ``JEV_HOME`` is NOT set and the current directory is a toolkit checkout
   (it has ``src/jev_core``) or already has a ``var/`` folder with toolkit files in it, that ``var/`` is used, as
   before the split. A nearer ``.env`` (current directory or any parent) also still wins over ``JEV_HOME/.env``.
@@ -20,8 +22,15 @@ from .cache import CachingJudge
 from .judge import Judge, JudgeConfigError
 from .log import LoggingJudge
 
-# Files and folders the tools create in var/. Their presence marks a var/ folder as ours.
-_VAR_MARKERS = ("judge-cache.sqlite", "judge-log.jsonl", "router-log.jsonl", "context-advice.jsonl", "log")
+# Files the tools create in var/. Their presence marks a var/ folder as ours. A bare ``log/`` folder does not:
+# plenty of other projects have one.
+_VAR_MARKERS = (
+    "judge-cache.sqlite",
+    "judge-log.jsonl",
+    "router-log.jsonl",
+    "context-advice.jsonl",
+    "log/jev-context.sqlite",
+)
 
 
 def home() -> Path:
@@ -37,24 +46,51 @@ def _dev_var(cwd: Path) -> Path | None:
     return None
 
 
-def var_path() -> Path:
-    """Folder for logs, caches and databases (created on first use by the tool that writes there)."""
-    if not os.environ.get("JEV_HOME"):
-        dev = _dev_var(Path.cwd().resolve())
+def _checkout() -> Path | None:
+    """The toolkit checkout the running code was imported from (an editable install), else None."""
+    root = Path(__file__).resolve().parents[2]
+    return root if (root / "src" / "jev_core").is_dir() else None
+
+
+def _trusted_dirs() -> list[Path]:
+    """Folders a server may take settings and data from besides JEV_HOME: the running code's checkout and the
+    checkout the user named in ``JEV_TOOLKIT``. Never the folder a server merely happens to be started in."""
+    dirs = [_checkout()]
+    named = os.environ.get("JEV_TOOLKIT")
+    if named:
+        dirs.append(Path(named).expanduser().resolve())
+    return [d for d in dirs if d is not None]
+
+
+def var_path(project: bool = True) -> Path:
+    """Folder for logs, caches and databases (created on first use by the tool that writes there).
+
+    Servers pass ``project=False``: a ``var/`` in the current folder is then only used when that folder is a
+    trusted checkout, not some project the server was started from."""
+    cwd = Path.cwd().resolve()
+    if not os.environ.get("JEV_HOME") and (project or cwd in _trusted_dirs()):
+        dev = _dev_var(cwd)
         if dev is not None:
             return dev
     return home() / "var"
 
 
-def env_files(start: Path | None = None) -> list[Path]:
+def env_files(start: Path | None = None, project: bool = True) -> list[Path]:
     """Existing settings files, highest priority first: JEV_TOOLKIT_ENV alone; else the nearest .env from
-    `start` (default cwd) upward, then ``JEV_HOME/.env`` as the shared fallback."""
+    `start` (default cwd) upward, then ``JEV_HOME/.env`` as the shared fallback.
+
+    ``project=False`` (servers) never looks at the current folder or its parents: a project's ``.env`` could
+    name code to run (``JEV_JUDGE=module:factory``). Only trusted checkouts and ``JEV_HOME`` are read."""
     explicit = os.environ.get("JEV_TOOLKIT_ENV")
     if explicit:
         return [Path(explicit)]
     found: list[Path] = []
-    here = (start or Path.cwd()).resolve()
-    for folder in (here, *here.parents):
+    if project:
+        here = (start or Path.cwd()).resolve()
+        folders = [here, *here.parents]
+    else:
+        folders = _trusted_dirs()
+    for folder in folders:
         candidate = folder / ".env"
         if candidate.is_file():
             found.append(candidate)
@@ -89,11 +125,11 @@ def _parse(path: Path) -> dict[str, str]:
     return values
 
 
-def load_env(path: Path | None = None) -> dict[str, str]:
+def load_env(path: Path | None = None, project: bool = True) -> dict[str, str]:
     """Minimal KEY=VALUE parser. Real environment variables win over files; a nearer file wins over
     ``JEV_HOME/.env``. An explicit `path` is read alone."""
     values: dict[str, str] = {}
-    files = [path] if path else env_files()
+    files = [path] if path else env_files(project=project)
     for file in reversed(files):  # lowest priority first, so higher ones overwrite
         if file and file.is_file():
             values.update(_parse(file))
@@ -144,14 +180,15 @@ def default_judge(
     tag: str | None = None,
     timeout: float | None = None,
     max_retries: int | None = None,
+    project_env: bool = True,
 ) -> Judge:
     """Logging(Caching(real judge)), chosen by JEV_JUDGE: "jev" (default), "fake", ``module:factory`` or a ``jev_core.judges`` entry point.
 
     `var_dir` defaults to ``var_path()``. `timeout` (seconds per attempt) and `max_retries` override the
     Jev adapter defaults (10 s, 1 retry, i.e. up to ~20 s): interactive callers such as the router want a
-    short bound.
+    short bound. Servers pass ``project_env=False`` (see ``env_files``).
     """
-    env = load_env()
+    env = load_env(project=project_env)
     kind = env.get("JEV_JUDGE", "jev")
     if kind == "fake":
         from .fake import FakeJudge
@@ -171,7 +208,7 @@ def default_judge(
         inner = JevJudge(api_key=key, model=env.get("JEV_MODEL") or DEFAULT_MODEL, **extra)
     else:
         inner = load_plugin_judge(kind)
-    var = Path(var_dir) if var_dir is not None else var_path()
+    var = Path(var_dir) if var_dir is not None else var_path(project=project_env)
     return LoggingJudge(
         CachingJudge(inner, var / "judge-cache.sqlite"),
         var / "judge-log.jsonl",

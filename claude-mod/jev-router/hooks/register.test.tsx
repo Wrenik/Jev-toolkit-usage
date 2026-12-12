@@ -39,8 +39,12 @@ function engine(on: any, decision: object, { model = 'claude-sonnet-5-5', mode =
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
-  on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
-  return Object.assign(posted, { ran })
+  const submitted: string[] = []
+  on('prompt.submit', (_: any, e: any) => {
+    submitted.push(e.text)
+    return { text: e.text }
+  })
+  return Object.assign(posted, { ran, submitted })
 }
 
 const HEAVY = { ok: true, tier: 'heavy', model: 'opus', effort: 'high', reason: 'test', total_ms: 1, manages_current: true }
@@ -98,4 +102,42 @@ test('an effort the mod set is remembered: the next prompt does not set it again
   await new Promise(resolve => setTimeout(resolve, 50))
   expect(r.drop).toBeUndefined()
   expect((posted as any).ran).toEqual(['/effort high'])
+})
+
+test('a bare override never sends an empty prompt', async ($, on) => {
+  const posted = engine(on, HEAVY)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r: any = await $.prompt.submit({ text: '!heavy', origin: { kind: 'composer' } } as any)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(String(r.drop ?? '')).toContain('switching to opus/high')
+  expect((posted as any).ran).toEqual(['/model opus', '/effort high'])
+  expect((posted as any).submitted).toEqual([])
+})
+
+test('a bare override is dropped when nothing has to switch', async ($, on) => {
+  engine(on, HEAVY, { mode: 'advise' })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r: any = await $.prompt.submit({ text: '!heavy  ', origin: { kind: 'composer' } } as any)
+  expect(String(r.drop ?? '')).toContain('nothing to send')
+})
+
+test('the server starts with -P, in the toolkit home and not in the project', async ($, on) => {
+  const spawned: any[] = []
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }))
+  on('fs.stat', () => ({ value: { size: 0, isDirectory: true } }))
+  on('process.spawn', async function* (_: any, e: any) {
+    spawned.push(e)
+    return { value: { code: 0, signal: null } }
+  })
+  on('http.fetch', () => ({ value: { status: 500, ok: false, headers: {}, text: 'down' } }))
+  on('clock.sleep', () => new Promise(() => {}))
+  on('command.register', () => ({ value: { command: 'jev' } }))
+  on('command.list', () => ({ value: [] }))
+  on('settings.read', () => ({ value: {} }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/project', surface: 'desktop', isInteractive: true })
+  await new Promise(resolve => setTimeout(resolve, 50))
+  expect(spawned.length).toBe(1)
+  expect(spawned[0].argv.slice(1)).toEqual(['-P', '-m', 'jev_router', 'serve'])
+  expect(spawned[0].cwd).toBe('/home/me/.jev-toolkit')
 })

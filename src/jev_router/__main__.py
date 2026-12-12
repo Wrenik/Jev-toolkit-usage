@@ -18,7 +18,8 @@ from jev_core.config import var_path
 
 from . import models
 from .policy import route
-from .server import DEFAULT_PORT, serve
+from .redact import redact
+from .server import DEFAULT_PORT, clip, serve
 
 
 def _demo() -> int:
@@ -112,7 +113,8 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == ["decide"] and len(argv) > 1:
         try:
-            decision, verdict = route(default_judge(tag="router-cli"), argv[1], argv[2] if len(argv) > 2 else None)
+            prompt = clip(redact(argv[1])[0])  # same as the server: nothing leaves unredacted
+            decision, verdict = route(default_judge(tag="router-cli"), prompt, argv[2] if len(argv) > 2 else None)
         except JudgeError as err:
             print(f"FAILED (would fail open): {err}")
             return 1

@@ -77,7 +77,9 @@ def handle_route(judge: Judge, body: dict[str, Any], log_path: Path) -> dict[str
     }
     record_seen(log_path.parent, body.get("current_model"))
     forced = body.get("forced_tier")
-    safe_prompt, redacted = redact(clip(prompt))
+    # Redact first: clipping first can cut a secret in two, and neither half matches a pattern.
+    safe_prompt, redacted = redact(prompt)
+    safe_prompt = clip(safe_prompt)
     record["redacted"] = redacted
     try:
         if forced in TIERS:
@@ -170,10 +172,10 @@ def make_handler(judge: Judge, log_path: Path) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(port: int = DEFAULT_PORT, var_dir: str | Path | None = None) -> None:
-    var_dir = Path(var_dir) if var_dir is not None else var_path()
+    var_dir = Path(var_dir) if var_dir is not None else var_path(project=False)
     # The mod gives up after 2.5 s and lets the prompt through, so waiting ~20 s here (the adapter's
     # default: 10 s x 2 attempts) only ties up a thread; a late answer is still cached if it arrives.
-    judge = default_judge(var_dir=var_dir, tag="router", timeout=4.0, max_retries=0)
+    judge = default_judge(var_dir=var_dir, tag="router", timeout=4.0, max_retries=0, project_env=False)
     log_path = Path(var_dir) / "router-log.jsonl"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     server = GuardedServer(("127.0.0.1", port), make_handler(judge, log_path))

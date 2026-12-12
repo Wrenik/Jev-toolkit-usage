@@ -11,6 +11,14 @@ change behaviour; they are listed here.
 - `JEV_LOG_STATE=on` stores the (redacted, truncated) text of each judge request so the dashboard can show it. Off by default; the log then holds prompts and must not be shared.
 - `jev_router.models`: model registry (`models.toml`, family rule, unknown models left alone), `python -m jev_router models [prompt|add|accept]`, and `var/models-seen.json`.
 
+### Security
+- The mod starts the server with `python -P` in the toolkit home; servers no longer read the current project's `.env` or `var/`.
+- Redaction runs before clipping (server and advisor) and in `decide`; more secret formats (empty-user URL passwords, `Authorization`, `AccountKey`, GitLab and Hugging Face tokens, passphrases, password flags) and user folders with spaces.
+
+### Fixed
+- A project with a bare `var/log/` folder is no longer used as the data folder.
+- A bare `!heavy` (or `!light`, `!standard`) no longer sends an empty prompt.
+
 ### Changed
 - `DEFAULT_TIER_MODELS` now lives in `jev_router.models`; `jev_router.DEFAULT_TIER_MODELS` still works.
 

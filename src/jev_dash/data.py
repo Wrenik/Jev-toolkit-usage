@@ -133,7 +133,7 @@ def last_ts(recs: list[dict[str, Any]]) -> str | None:
 
 
 def overview(var: Path) -> dict[str, Any]:
-    env = load_env()
+    env = load_env(project=False)
     with ThreadPoolExecutor(max_workers=len(SERVERS)) as pool:  # a refused connection can take over a second on Windows
         probed = dict(zip(SERVERS, pool.map(lambda v: probe(v[0], v[1]), SERVERS.values()), strict=True))
     servers = {name: {"port": port, "what": what, **probed[name]} for name, (port, _h, what) in SERVERS.items()}
@@ -180,4 +180,4 @@ def log_records(var: Path, key: str, limit: int = 200) -> list[dict[str, Any]]:
 
 
 def default_var() -> Path:
-    return var_path()
+    return var_path(project=False)

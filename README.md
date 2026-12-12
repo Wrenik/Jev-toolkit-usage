@@ -54,7 +54,7 @@ All tools keep their data in one place: the folder named by the environment vari
 ~/.jev-toolkit/var/     logs, caches, databases and state of all tools
 ```
 
-For development, a `.env` in the current directory (or a parent) still wins over `JEV_HOME/.env`, and inside a clone of this repository (or any folder whose `var/` already holds toolkit files) that `var/` is used, as before. An explicitly set `JEV_HOME` always wins for `var/`. Delete the folder to delete everything the tools stored.
+For development, a `.env` in the current directory (or a parent) still wins over `JEV_HOME/.env`, and inside a clone of this repository (or any folder whose `var/` already holds toolkit files) that `var/` is used, as before. An explicitly set `JEV_HOME` always wins for `var/`. The local servers (router, context, MCP search, dashboard) never read a project's `.env` or `var/`: they use `JEV_HOME`, the checkout the code is installed from, and the checkout named by `JEV_TOOLKIT`. Delete the folder to delete everything the tools stored.
 
 ```bash
 python -m jev_core check      # shows whether the key is found and where data goes (never prints the key)
