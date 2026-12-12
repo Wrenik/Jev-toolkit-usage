@@ -13,7 +13,7 @@ change behaviour; they are listed here.
 
 ### Security
 - The mod starts the server with `python -P` in the toolkit home; servers no longer read the current project's `.env` or `var/`.
-- Redaction runs before clipping (server and advisor) and in `decide`; more secret formats (empty-user URL passwords, `Authorization`, `AccountKey`, GitLab and Hugging Face tokens, passphrases, password flags) and user folders with spaces.
+- Redaction runs before clipping (server) and in `decide`; more secret formats (empty-user URL passwords, `Authorization`, `AccountKey`, GitLab and Hugging Face tokens, passphrases, password flags) and user folders with spaces.
 
 ### Fixed
 - A project with a bare `var/log/` folder is no longer used as the data folder.
